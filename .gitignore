@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# Release key
+app/release-key.jks
+
+# Built on GitHub
+app/src/main/jniLibs/
+stockfish-bin/
