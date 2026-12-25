@@ -140,16 +140,16 @@ private fun isBlock(g: Game, p: Int, turning: List<Int>) = g.notes[p]?.isEmpty =
 
 @Composable
 private fun Summary(app: App, desk: Desk, turning: List<Int>) {
-    val g = desk.g; val c = ink; val found = turning.count { it in g.had }; val missed = turning.filter { it !in g.had }
+    val g = desk.g; val c = ink; val hits = remember(g.evals, g.notes, g.lineChecks, turning) { Judge.found(g, turning) }; val found = hits.size; val missed = turning.filter { it !in hits }
     Column(Modifier.fillMaxWidth().drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(bottom = 12.dp)) {
         when {
             desk.failed && !g.checked -> { Headline("Stockfish stopped on this phone."); T("Close the game and open it again to carry on.", Modifier.padding(top = 6.dp), color = c.mute) }
             g.evals.size < g.positions.size -> { Headline("Stockfish is reading your game."); T("Move ${(g.evals.size + 1) / 2} of ${(g.moves.size + 1) / 2}. Its marks appear as it goes.", Modifier.padding(top = 6.dp), color = c.mute) }
             else -> {
                 Headline(when { turning.isEmpty() -> "No move of yours decided this game."; turning.size == 1 -> if (found == 1) "You found the moment that decided this game." else "One moment decided this game, and you missed it."; found == turning.size -> "You found all ${turning.size} moments that decided this game."; else -> "You found $found of the ${turning.size} moments that decided this game." })
-                val hold = Judge.lastHold(g); val big = turning.firstOrNull()
+                val hold = Judge.lastHold(g)
                 val say = listOfNotNull(
-                    if (g.turn > 0 && big != null) (if (g.turn == big) "You said it turned on ${g.label(g.turn)}, and it did." else "You said it turned on ${g.label(g.turn)}. It was ${g.label(big)}.") else null,
+                    Judge.turned(g, turning)?.text,
                     if (turning.isEmpty() && g.outcome == "loss") "It slipped away a little at a time." else hold?.takeIf { turning.isNotEmpty() }?.let { "You could still hold until move ${(it + 1) / 2}." },
                     if (!g.checked) "Stockfish is looking again at the big ones." else null,
                 )
@@ -169,12 +169,13 @@ private fun Block(desk: Desk, p: Int, i: Int, turning: List<Int>, modifier: Modi
     val loss = if (g.opened) Judge.loss(g, p) else null
     val marked = g.opened && (p in turning || p in g.had)
     val fixed = marked && loss != null && desk.correction(p) && (loss >= 4 || p in turning)
+    val say = remember(g.evals, g.notes, g.lineChecks, turning, marked) { if (marked) Judge.head(g, p, turning) else null }
     // The red pen goes down the page once, when the engine is opened.
     val pen = remember(desk) { Animatable(1f) }; val words = remember(desk) { Animatable(1f) }
     LaunchedEffect(desk.reveal) { if (desk.reveal > 0) { pen.snapTo(0f); words.snapTo(0f); delay(1100L + minOf(i, 6) * 160L); pen.animateTo(1f, tween(500)); words.animateTo(1f, tween(400)) } }
     Column(modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Move(g.label(p) + n.mark, desk.ply == p && desk.br == null, if (fixed) Modifier.circled(c.eng, pen.value, i % 2 == 1) else Modifier, size = 20.0, weight = 800) { desk.goTo(p, false) }
+            Move(g.label(p) + n.mark, desk.ply == p && desk.br == null, if (fixed) Modifier.circled(if (say?.same == true) c.same else c.eng, pen.value, i % 2 == 1) else Modifier, size = 20.0, weight = 800) { desk.goTo(p, false) }
             Spacer(Modifier.weight(1f))
             if (marked && loss != null) {
                 val a = Judge.mine(g, g.evals[p - 1].cp); val b = Judge.mine(g, g.evals[p].cp)
@@ -183,14 +184,17 @@ private fun Block(desk: Desk, p: Int, i: Int, turning: List<Int>, modifier: Modi
             else if (!g.opened) Box(Modifier.tap { desk.goTo(p, false); nudge() }.padding(vertical = 4.dp)) { T("Who\u2019s better?", size = 15.0, weight = 700, color = c.mute) }
         }
         if (n.text.isNotBlank()) T(n.text, Modifier.padding(start = 4.dp), weight = 500, color = c.you, lh = 1.5)
+        // Where you agree comes first, right under your own words. What differs comes after it.
+        if (say?.same == true) T(say.text, Modifier.padding(start = 4.dp).alpha(words.value), weight = 600, color = c.same, lh = 1.5)
         n.lines.forEachIndexed { li, l -> LineRow(desk, p, li, l) }
         if (marked) Column(Modifier.padding(start = 4.dp).alpha(words.value)) {
-            T(remember(g.evals, g.notes[p], g.had, turning) { Judge.head(g, p, turning) }, weight = 500, color = c.eng, lh = 1.5)
+            if (say?.same == false) T(say.text, weight = 500, color = c.eng, lh = 1.5)
             if (fixed) {
                 val best = Judge.best(g, p).orEmpty(); val num = g.label(p).substringBefore(' ')
-                if (lv == 0) RedLink("Show the move") { desk.show(p) }
+                val known = remember(g.notes, g.evals) { best in Judge.said(g, p) }
+                if (lv == 0) RedLink(if (known) "Show why" else "Show the move") { desk.show(p); if (known) desk.show(p) }
                 else {
-                    T(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("$num $best") }; if (lv > 1) append(" " + Judge.why(g, p)) }, Modifier.padding(top = 4.dp), weight = 500, color = c.eng, lh = 1.5)
+                    T(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("$num $best") }; if (lv > 1) append(" " + Judge.why(g, p).let { if (known) it.replaceFirst("was the move.", "is right.") else it }) }, Modifier.padding(top = 4.dp), weight = 500, color = c.eng, lh = 1.5)
                     if (lv == 1) RedLink("Show why") { desk.show(p) }
                     else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -220,7 +224,7 @@ private fun LineRow(desk: Desk, p: Int, li: Int, l: CalcLine) {
         if (l.call >= 0) T((if (check != null) "you said " else "") + CALLS[l.call].lowercase(), Modifier.padding(start = 4.dp, top = 4.dp), size = 14.0, color = c.mute, lh = 1.3)
     }
     if (g.opened && !l.after) {
-        if (check != null) T(Judge.sayLine(check, l.call), Modifier.padding(start = 4.dp), weight = 500, color = c.eng, lh = 1.5)
+        if (check != null) T((if (check.at > 0 && check.yours && l.san.first() == Judge.best(g, p)) "Your idea was right, but the line slips later. " else "") + Judge.sayLine(check, l.call), Modifier.padding(start = 4.dp), weight = 500, color = if (check.at < 0 && (l.call < 0 || Judge.agrees(l.call, Judge.win(check.end)))) c.same else c.eng, lh = 1.5)
         else T("Stockfish is walking this line.", Modifier.padding(start = 4.dp), color = c.mute)
     }
 }

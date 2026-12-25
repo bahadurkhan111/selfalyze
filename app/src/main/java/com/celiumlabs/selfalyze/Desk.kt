@@ -205,7 +205,7 @@ class Desk(private val app: App, val id: String) {
     fun missed(p: Int, how: Int) = app.update(id) { it.copy(misses = if (it.misses[p] == how) it.misses - p else it.misses + (p to how)) }
 
     /** The moves with red on them, the biggest first. */
-    fun marks(): List<Int> = Judge.turning(g).let { t -> t + g.had.filter { it !in t }.sorted() }
+    fun marks(): List<Int> = Judge.turning(g).let { t -> val f = Judge.found(g, t); t.filter { it !in f } + t.filter { it in f } + g.had.filter { it !in t }.sorted() }
     fun nextMark() { val l = marks(); if (l.isNotEmpty()) goTo(l[(l.indexOf(on) + 1) % l.size]) }
 
     /** Stockfish answers whatever is on the board. */
@@ -226,17 +226,21 @@ class Desk(private val app: App, val id: String) {
         if (testing?.isActive == true) return
         testing = app.scope.launch {
             try {
-                for ((p, n) in g.notes) for (l in n.lines) {
+                // Moves you only wrote or said are tried as well, so a good idea in words counts like one on the board.
+                val inWords = Judge.turning(g).flatMap { p -> Judge.said(g, p).map { p to CalcLine(listOf(it)) } }
+                for ((p, l) in g.notes.flatMap { (p, n) -> n.lines.map { p to it } } + inWords) {
                     val key = App.key(p, l.san)
                     if (l.after || key in g.lineChecks) continue
                     val from = g.positions[p - 1]; val walk = Judge.walk(from, l.san)
                     val evals = walk.map { app.engine.look(it, 18, 800) }.toMutableList()
+                    // The position before the move has a score on the page already. Two scores for one position would look like two opinions.
+                    g.evals.getOrNull(p - 1)?.let { evals[0] = it }
                     // Never call a line broken on a quick look: search the two positions again, longer.
                     var seen = -1
                     for (k in 0 until 4) {
                         val c = Judge.line(g, from, l.san, evals); if (c.at < 0 || c.at == seen) break
                         seen = c.at
-                        for (i in listOf(c.at, c.at + 1)) evals[i] = app.engine.look(walk[i], 24, 3000)
+                        for (i in listOf(c.at, c.at + 1)) if (i > 0 || p > g.evals.size) evals[i] = app.engine.look(walk[i], 24, 3000)
                     }
                     val c = Judge.line(g, from, l.san, evals)
                     app.update(id) { it.copy(lineChecks = it.lineChecks + (key to c)) }

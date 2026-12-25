@@ -60,7 +60,7 @@ private fun DrawScope.strip(g: Game, c: Ink, turning: List<Int>, draw: Float, to
     val n = g.moves.size; val h = size.height; val w = size.width
     fun x(p: Int) = pad + p.toFloat() / n * (w - 2 * pad)
     fun y(v: Double) = top + (h - top - bottom) * (1 - v / 100).toFloat()
-    val open = g.opened; val bw = minOf(2.8.dp.toPx(), (w - 2 * pad) / n * 0.62f)
+    val open = g.opened; val found = if (open) Judge.found(g, turning) else emptySet(); val bw = minOf(2.8.dp.toPx(), (w - 2 * pad) / n * 0.62f)
     val longest = if (g.hasClocks) (1..n).maxOf { g.secondsOn(it) }.coerceIn(20, 240) else 1
     val room = h - bottom - 8.dp.toPx()
     for (p in 1..n) {
@@ -82,14 +82,16 @@ private fun DrawScope.strip(g: Game, c: Ink, turning: List<Int>, draw: Float, to
         val e = g.evals.getOrNull(p)
         if (!open) drawCircle(c.you, 3.6.dp.toPx(), Offset(x(p), 6.dp.toPx()))
         else {
-            val v = y((if (note.call >= 0) STOPS[note.call] else e?.let { Judge.win(Judge.mine(g, it.cp)) }?.roundToInt() ?: 50).toDouble())
-            if (e != null && note.call >= 0) drawLine(c.you, Offset(x(p), v), Offset(x(p), y(Judge.win(Judge.mine(g, e.cp)))), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.5.dp.toPx())))
-            drawCircle(c.bg, 5.2.dp.toPx(), Offset(x(p), v)); drawCircle(c.you, 3.9.dp.toPx(), Offset(x(p), v))
+            val w = e?.let { Judge.win(Judge.mine(g, it.cp)) }; val same = w != null && (if (note.call >= 0) Judge.agrees(note.call, w) else p in found)
+            // When you and Stockfish say the same, your dot sits on its line.
+            val v = y(if (w != null && (same || note.call < 0)) w else STOPS[maxOf(0, note.call)].toDouble())
+            if (e != null && note.call >= 0 && !same) drawLine(c.you, Offset(x(p), v), Offset(x(p), y(Judge.win(Judge.mine(g, e.cp)))), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.5.dp.toPx())))
+            drawCircle(c.bg, 5.2.dp.toPx(), Offset(x(p), v)); drawCircle(if (same || p in found) c.same else c.you, 3.9.dp.toPx(), Offset(x(p), v))
         }
     }
-    if (open && draw >= 1f) for (p in turning) if (p !in g.had) {
+    if (open && draw >= 1f) for (p in turning) if (p !in found || g.notes[p]?.isYours != true) {
         val o = Offset(x(p), y(Judge.winAt(g, p) ?: 50.0))
-        drawCircle(c.bg, 5.dp.toPx(), o); drawCircle(c.eng, 5.dp.toPx(), o, style = Stroke(2.4.dp.toPx()))
+        drawCircle(c.bg, 5.dp.toPx(), o); drawCircle(if (p in found) c.same else c.eng, 5.dp.toPx(), o, style = Stroke(2.4.dp.toPx()))
     }
 }
 
@@ -150,7 +152,9 @@ fun EvalBar(call: Int, engine: Double?, locked: Boolean, side: Dp, nudge: Boolea
     val now by rememberUpdatedState(call); val set by rememberUpdatedState(onCall); val shut by rememberUpdatedState(locked)
     val unset = call < 0 && engine == null
     val ease = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-    val v by animateFloatAsState((if (call >= 0) STOPS[call] else 50) / 100f, tween(220, easing = ease), label = "you")
+    val same = call >= 0 && engine != null && Judge.agrees(call, engine)
+    // Agreeing means one mark, not two that nearly touch.
+    val v by animateFloatAsState(if (same) (engine!! / 100).toFloat() else (if (call >= 0) STOPS[call] else 50) / 100f, tween(220, easing = ease), label = "you")
     val e by animateFloatAsState(((engine ?: if (call >= 0) STOPS[call].toDouble() else 50.0) / 100).toFloat(), tween(260, easing = ease), label = "engine")
     Box(
         Modifier.width(24.dp).height(side)
@@ -176,9 +180,9 @@ fun EvalBar(call: Int, engine: Double?, locked: Boolean, side: Dp, nudge: Boolea
                 val mine = if (flip) Color(0xFF14161C) else Color.White; val theirs = if (flip) Color.White else if (c.night) Color.Black else Color(0xFF14161C)
                 drawRect(theirs); drawRect(mine, Offset(0f, h * (1 - e)), Size(w, h * e)); drawRect(c.line, style = Stroke(1.dp.toPx()))
             }
-            if (engine != null) drawRect(c.eng, Offset(0f, (h * (1 - e) - 3.dp.toPx()).coerceIn(0f, h - 6.dp.toPx())), Size(w, 6.dp.toPx()))
+            if (engine != null && !same) drawRect(c.eng, Offset(0f, (h * (1 - e) - 3.dp.toPx()).coerceIn(0f, h - 6.dp.toPx())), Size(w, 6.dp.toPx()))
             if (call >= 0 || engine == null) {
-                val y = h * (1 - v); val r = 7.dp.toPx(); val x = w + 6.dp.toPx(); val col = c.you.copy(alpha = if (call < 0) 0.45f else 1f)
+                val y = h * (1 - v); val r = 7.dp.toPx(); val x = w + 6.dp.toPx(); val col = if (same) c.same else c.you.copy(alpha = if (call < 0) 0.45f else 1f)
                 drawRoundRect(col, Offset(-r, y - r), Size(x + r, 2 * r), CornerRadius(r))
                 val l = if (c.night) Color(0xFF10131C) else Color.White
                 for (k in listOf(-2f, 2f)) drawLine(l, Offset(9.dp.toPx(), y + k.dp.toPx()), Offset(x - 9.dp.toPx(), y + k.dp.toPx()), 1.5.dp.toPx())

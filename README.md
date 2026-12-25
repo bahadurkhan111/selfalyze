@@ -2,7 +2,7 @@
 
 A chess analysis app for Android where you analyze first and Stockfish second.
 
-You go through your game on one screen, write what you were thinking, play the lines you saw and judge the position yourself. Stockfish reads the game in the background but shows nothing. When you're ready, you say where the game turned and hold the seal to open it. Your notes stay in blue, and the engine corrects them in red.
+You go through your game on one screen, write what you were thinking, play the lines you saw and judge the position yourself. Stockfish reads the game in the background but shows nothing. When you're ready, you say where the game turned and hold the seal to open it. Your notes stay in blue, what you and Stockfish agree on turns green, and the rest is corrected in red.
 
 ## What it does
 

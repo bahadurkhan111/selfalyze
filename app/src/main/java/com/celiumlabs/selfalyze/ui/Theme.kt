@@ -41,16 +41,16 @@ import kotlin.math.sin
 /** Blue is always you. Red is always the engine. */
 @Immutable
 data class Ink(
-    val bg: Color, val ink: Color, val mute: Color, val line: Color, val soft: Color, val you: Color, val eng: Color,
+    val bg: Color, val ink: Color, val mute: Color, val line: Color, val soft: Color, val you: Color, val eng: Color, val same: Color,
     val sqLight: Color, val sqDark: Color, val last: Color, val bar: Color, val night: Boolean,
 )
 
 val Day = Ink(
-    bg = Color.White, ink = Color(0xFF14161C), mute = Color(0xFF626975), line = Color(0xFFDFE2EA), soft = Color(0xFFF3F5FB), you = Color(0xFF2340D6), eng = Color(0xFFD0341F),
+    bg = Color.White, ink = Color(0xFF14161C), mute = Color(0xFF626975), line = Color(0xFFDFE2EA), soft = Color(0xFFF3F5FB), you = Color(0xFF2340D6), eng = Color(0xFFD0341F), same = Color(0xFF14794A),
     sqLight = Color(0xFFE8ECF6), sqDark = Color(0xFFA9B5D6), last = Color(0x382340D6), bar = Color(0xFFC3C9D8), night = false,
 )
 val Night = Ink(
-    bg = Color(0xFF101218), ink = Color(0xFFEFF0F3), mute = Color(0xFF9AA1B0), line = Color(0xFF2A2E3A), soft = Color(0xFF1A1D27), you = Color(0xFF97A8FF), eng = Color(0xFFFF7D6A),
+    bg = Color(0xFF101218), ink = Color(0xFFEFF0F3), mute = Color(0xFF9AA1B0), line = Color(0xFF2A2E3A), soft = Color(0xFF1A1D27), you = Color(0xFF97A8FF), eng = Color(0xFFFF7D6A), same = Color(0xFF5CCB93),
     sqLight = Color(0xFFAAB3CD), sqDark = Color(0xFF66719A), last = Color(0x705A74FF), bar = Color(0xFF3A4050), night = true,
 )
 val LocalInk = staticCompositionLocalOf { Day }

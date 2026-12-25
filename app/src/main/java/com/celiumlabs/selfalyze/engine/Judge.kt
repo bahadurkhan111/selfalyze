@@ -7,6 +7,7 @@ import com.celiumlabs.selfalyze.data.CALLS
 import com.celiumlabs.selfalyze.data.Eval
 import com.celiumlabs.selfalyze.data.Game
 import com.celiumlabs.selfalyze.data.LineCheck
+import com.celiumlabs.selfalyze.data.Note
 import com.celiumlabs.selfalyze.data.PASS
 import kotlin.math.abs
 import kotlin.math.exp
@@ -94,35 +95,113 @@ object Judge {
         c.at >= 0 && c.yours -> "${c.better} was the move there. It keeps ${show(c.keeps)}. Yours drops to ${show(c.drops)}."
         c.at >= 0 -> "You gave them a weak reply. They have ${c.better}, and it\u2019s ${show(c.keeps)}, not ${show(c.drops)}."
         else -> {
-            val real = bucket(win(c.end)); val wrong = call >= 0 && call != real
-            (if (wrong) "Your moves hold. You said ${CALLS[call].lowercase()}. " else "This line holds. ") + "It ends ${stands(c.end)}, ${show(c.end)}." + if (c.next.isNotEmpty()) " Next comes ${c.next}." else ""
+            val w = win(c.end); val right = call >= 0 && agrees(call, w)
+            (if (call >= 0 && !right) "Your moves hold. You said ${CALLS[call].lowercase()}. " else if (right) "You and Stockfish agree, this line holds. " else "This line holds. ") + "It ends ${stands(c.end)}, ${show(c.end)}." + if (c.next.isNotEmpty()) " Next comes ${c.next}." else ""
         }
     }
 
-    /** The first thing the red pen says about a move, before it gives anything away. */
-    fun head(g: Game, ply: Int, turning: List<Int> = turning(g)): String {
-        val n = g.notes[ply]; val had = ply in g.had
-        val loss = loss(g, ply) ?: return "Stockfish is still reading this move."
+    // Do you and Stockfish say the same thing?
+
+    /** What you left on a move before the engine was opened. */
+    private fun own(g: Game, ply: Int): Note? = g.notes[ply]?.takeIf { ply in g.had }?.let { n -> n.copy(lines = n.lines.filter { !it.after }) }
+
+    /** Your word covers a fifth of the bar. Just outside it still counts, because nobody sees the line between better and level. */
+    fun agrees(call: Int, win: Double) = win >= call * 20 - 8.0 && win <= call * 20 + 28.0
+
+    /** You called it a mistake, with a mark or in words. */
+    private fun doubted(n: Note) = n.mark in setOf("?", "??", "?!") || (n.mark.isEmpty() && Words.regrets(n.text))
+
+    /** The moves you said you should have played instead of [ply]: played on the board, or written in a note on it or right beside it. */
+    fun said(g: Game, ply: Int): List<String> {
+        val from = g.positions[ply - 1]
+        val out = LinkedHashSet<String>()
+        own(g, ply)?.lines?.forEach { l -> l.san.firstOrNull()?.let { if (it != PASS) out += it } }
+        for (q in listOf(ply, ply - 1, ply + 1)) own(g, q)?.text?.let { out += Words.moves(it, from) }
+        return out.filter { it != g.moves[ply - 1] }
+    }
+
+    /** The move you suggested that Stockfish likes: its own first choice, or one that keeps nearly as much. */
+    fun solved(g: Game, ply: Int): String? {
+        val mine = said(g, ply); val best = best(g, ply)
+        if (best != null && best in mine) return best
+        val lines = own(g, ply)?.lines.orEmpty().map { it.san } + mine.map { listOf(it) }
+        return lines.firstOrNull { l -> l.firstOrNull() in mine && g.lineChecks[key(ply, l)]?.let { it.at != 0 } == true }?.first()
+    }
+
+    /** You played [san] on the board as your own idea, rather than only mentioning it. */
+    fun played(g: Game, ply: Int, san: String) = own(g, ply)?.lines?.any { it.san.firstOrNull() == san } == true
+
+    fun key(ply: Int, san: List<String>) = "$ply ${san.joinToString(" ")}"
+
+    /** True when you said yourself that something went wrong here: on the move, or on the one just before or after it. */
+    fun sees(g: Game, ply: Int): Boolean = said(g, ply).isNotEmpty() || listOf(ply, ply - 1, ply + 1).any { q -> own(g, q)?.let(::doubted) == true }
+
+    /** On the bar you put the position lower than it stood before the move, and that's right. */
+    private fun dropped(g: Game, ply: Int): Boolean {
+        val before = winAt(g, ply - 1) ?: return false
+        for (q in listOf(ply, ply + 1)) { val n = own(g, q) ?: continue; val w = winAt(g, q) ?: continue; if (n.call >= 0 && agrees(n.call, w) && !agrees(n.call, before)) return true }
+        return false
+    }
+
+    fun found(g: Game, turning: List<Int> = turning(g)): Set<Int> = if (g.had.isEmpty()) emptySet() else turning.filter { sees(g, it) || dropped(g, it) || stopped(g, it) }.toSet()
+
+    /** You wrote about the move without saying it was a mistake. That finds the moment, but it isn't agreeing. */
+    private fun stopped(g: Game, ply: Int) = own(g, ply)?.let { it.text.isNotBlank() && !it.mark.startsWith("!") } == true
+
+    /** What the pen says, and whether it's agreeing with you. */
+    data class Say(val text: String, val same: Boolean = false)
+
+    /** The first thing the pen says about a move, before it gives anything away. */
+    fun head(g: Game, ply: Int, turning: List<Int> = turning(g)): Say {
+        val n = own(g, ply); val loss = loss(g, ply) ?: return Say("Stockfish is still reading this move.")
         val now = winAt(g, ply)!!; val real = bucket(now); val played = g.moves[ply - 1]; val best = best(g, ply)
-        val wrongCall = n != null && n.call >= 0 && n.call != real
-        val stands = stands(mine(g, g.evals[ply].cp))
-        if (!g.isMine(ply)) return when {
-            wrongCall -> "You said ${CALLS[n!!.call].lowercase()}. It\u2019s $stands."
-            loss >= 10 -> "This was their mistake."
-            else -> "You read this one right."
+        val call = n?.call ?: -1; val right = call >= 0 && agrees(call, now); val wrong = call >= 0 && !right
+        val stands = stands(mine(g, g.evals[ply].cp)); val you = if (call >= 0) CALLS[call].lowercase() else ""
+        val too = if (right) if (call == real) " You both say $you." else " You read the position right too." else ""
+        val but = if (wrong) " But after $played it was $stands, and you said $you." else ""
+        if (!g.isMine(ply)) {
+            val beside = listOf(ply + 1, ply - 1).firstOrNull { it in turning && sees(g, it) }
+            return when {
+                beside != null && n != null && doubted(n) -> Say("You and Stockfish agree about ${g.label(beside)}." + if (wrong) " Here it\u2019s $stands, and you said $you." else too, true)
+                wrong -> Say("You said $you. It\u2019s $stands.")
+                loss >= 10 -> Say("This was their mistake.$too", right)
+                else -> Say("You read this one right.", true)
+            }
         }
-        if (ply in turning) return when {
-            !had && ply == turning.first() && g.outcome == "loss" && real <= 1 -> "This move lost the game, and you wrote nothing here."
-            !had -> if (loss >= 18) "You wrote nothing here, and it was a big one." else "You wrote nothing here."
-            n?.lines?.any { !it.after && it.san.firstOrNull() == best } == true -> "You looked at the right move and played another."
-            wrongCall -> "Right place. But after $played it was $stands, and you said ${CALLS[n!!.call].lowercase()}."
-            else -> "Right place. This one cost you."
+        if (ply in turning) {
+            val yes = solved(g, ply)
+            return when {
+                yes != null && yes == best -> Say((if (played(g, ply, yes)) "You and Stockfish both want $yes." else "You wrote $yes, and that\u2019s Stockfish\u2019s move too.") + too + but, true)
+                yes != null -> Say((if (played(g, ply, yes)) "You wanted $yes" else "You wrote $yes") + ", and Stockfish says that\u2019s good too.$too$but", true)
+                sees(g, ply) -> Say("You and Stockfish agree: this was a mistake.$too$but", true)
+                right && dropped(g, ply) -> Say("${if (call == real) "You and Stockfish both say $you" else "You read the position right"}. Before $played you stood better.", true)
+                wrong && n?.mark?.startsWith("!") == true -> Say("You liked this move. After $played it was $stands.")
+                wrong -> Say("You looked here and said $you. After $played it was $stands.")
+                stopped(g, ply) -> Say("You stopped at this move too. It was a mistake.$too")
+                ply == turning.first() && g.outcome == "loss" && real <= 1 -> Say("This move lost the game, and you wrote nothing here.")
+                else -> Say(if (loss >= 18) "You wrote nothing here, and it was a big one." else "You wrote nothing here.")
+            }
         }
+        val blamed = n != null && (doubted(n) || said(g, ply).isNotEmpty())
         return when {
-            best == played -> "Nothing wrong here. $played was the best move."
-            loss < 4 -> "Nothing wrong here. $played was good enough."
-            wrongCall -> "$played was fine. But it\u2019s $stands, and you said ${CALLS[n!!.call].lowercase()}."
-            else -> "It cost less than the others."
+            loss >= 4 && best != played && blamed -> Say("You and Stockfish agree: this could be better, though it cost less than the others.$too$but", true)
+            best == played && blamed -> Say("Stockfish plays $played here too.$too$but")
+            best == played -> Say("$played was the best move.$too$but", right)
+            loss < 4 && blamed -> Say("Stockfish says $played was fine.$too$but")
+            loss < 4 -> Say("$played was good enough.$too$but", right)
+            wrong -> Say("It\u2019s $stands here, and you said $you.")
+            else -> Say("It cost less than the others.$too", right)
+        }
+    }
+
+    /** What the summary says about the move you picked as the turning point. */
+    fun turned(g: Game, turning: List<Int>): Say? {
+        val big = turning.firstOrNull() ?: return null; if (g.turn <= 0) return null
+        val yours = g.label(g.turn); val near = turning.firstOrNull { kotlin.math.abs(it - g.turn) <= 1 }
+        return when {
+            near == big -> Say("You and Stockfish agree: it turned on ${g.label(big)}.", true)
+            near != null -> Say("You said it turned on $yours, and that was one of them. The biggest was ${g.label(big)}.", true)
+            else -> Say("You said it turned on $yours. Stockfish says ${g.label(big)}.")
         }
     }
 

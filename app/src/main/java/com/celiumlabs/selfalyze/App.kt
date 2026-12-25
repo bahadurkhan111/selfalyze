@@ -144,7 +144,7 @@ class App(val store: Store, val engine: Thinker, val importer: Importer, val pho
     fun open(id: String, ply: Int? = null) {
         val g = game(id) ?: return
         val desk = Desk(this, id)
-        desk.ply = ply ?: if (g.opened) Judge.turning(g).firstOrNull { it !in g.had } ?: 0 else g.notes.keys.maxOrNull() ?: 0
+        desk.ply = ply ?: if (g.opened) Judge.turning(g).let { t -> val f = Judge.found(g, t); t.firstOrNull { it !in f } } ?: 0 else g.notes.keys.maxOrNull() ?: 0
         place = Place.Playing(desk)
         read(id)
         if (g.opened) desk.test()
@@ -189,7 +189,8 @@ class App(val store: Store, val engine: Thinker, val importer: Importer, val pho
         val g = game(id) ?: return
         if (!g.opened || !g.checked) return
         val have = cards.map { it.key }.toSet()
-        val l = Judge.turning(g).map { Card(id, it, today() + 1) }.filter { it.key !in have }
+        // A position where you already played the better move has nothing left to teach.
+        val l = Judge.turning(g).filter { p -> Judge.solved(g, p)?.let { Judge.played(g, p, it) } != true }.map { Card(id, it, today() + 1) }.filter { it.key !in have }
         if (l.isEmpty()) return
         cards += l; keepCards()
     }
@@ -222,5 +223,5 @@ class App(val store: Store, val engine: Thinker, val importer: Importer, val pho
         return best?.copy(third = count)
     }
 
-    companion object { fun key(ply: Int, san: List<String>) = "$ply ${san.joinToString(" ")}"; const val pass = PASS }
+    companion object { fun key(ply: Int, san: List<String>) = Judge.key(ply, san); const val pass = PASS }
 }

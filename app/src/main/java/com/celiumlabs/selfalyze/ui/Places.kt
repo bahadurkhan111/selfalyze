@@ -175,7 +175,7 @@ private fun GameRow(g: Game, onClick: () -> Unit) {
             T(g.title, size = 17.0, weight = 700)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!g.opened) Seal(15.dp)
-                T(if (g.opened) (if (!g.checked) "Being read" else if (turning.isEmpty()) "No big mistakes" else "${turning.count { it in g.had }} of ${turning.size} found") else if (g.noteCount == 0) "Not started" else if (g.noteCount == 1) "1 note" else "${g.noteCount} notes", size = 14.0, weight = 600)
+                T(if (g.opened) (if (!g.checked) "Being read" else if (turning.isEmpty()) "No big mistakes" else "${Judge.found(g, turning).size} of ${turning.size} found") else if (g.noteCount == 0) "Not started" else if (g.noteCount == 1) "1 note" else "${g.noteCount} notes", size = 14.0, weight = 600)
             }
         }
         T("${g.family}, against ${if (g.opponentElo > 0) "${g.opponentElo}" else g.opponent}", size = 14.0, color = c.mute, max = 1)
@@ -239,7 +239,7 @@ private fun Notebook(app: App) = BoxWithConstraints(Modifier.fillMaxSize().statu
 private fun Findings(app: App) {
     val c = ink; val open = app.games.filter { it.opened && it.checked }
     val misses = MISSES.indices.map { i -> open.sumOf { g -> g.misses.values.count { it == i } } }
-    val calls = open.flatMap { g -> g.notes.filter { (p, n) -> p in g.had && n.call >= 0 }.mapNotNull { (p, n) -> Judge.winAt(g, p)?.let { n.call to Judge.bucket(it) } } }
+    val calls = open.flatMap { g -> g.notes.filter { (p, n) -> p in g.had && n.call >= 0 }.mapNotNull { (p, n) -> Judge.winAt(g, p)?.let { n.call to Judge.agrees(n.call, it) } } }
     val rules = open.flatMap { g -> g.rules.values }.distinct()
     @Composable fun row(a: String, b: String) = Column(Modifier.fillMaxWidth().drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(vertical = 10.dp)) { T(a, weight = 600, lh = 1.35); T(b, size = 14.0, color = c.mute, lh = 1.35) }
     if (misses.sum() > 0 || calls.size >= 3) {
@@ -248,7 +248,7 @@ private fun Findings(app: App) {
             MISSES.indices.sortedByDescending { misses[it] }.filter { misses[it] > 0 }.forEach { i -> row(MISSES[i], if (misses.sum() == 1) "Once so far" else "${misses[i]} of ${misses.sum()} times") }
             for ((name, set) in listOf("better" to setOf(3, 4), "worse" to setOf(0, 1), "level" to setOf(2))) {
                 val l = calls.filter { it.first in set }; if (l.size < 3) continue
-                row("When you say you\u2019re $name", "Stockfish agrees ${l.count { it.second in set }} times out of ${l.size}")
+                row("When you say you\u2019re $name", "Stockfish agrees ${l.count { it.second }} times out of ${l.size}")
             }
         }
     }
