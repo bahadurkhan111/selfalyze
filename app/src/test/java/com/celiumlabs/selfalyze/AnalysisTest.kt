@@ -41,6 +41,19 @@ class AnalysisTest {
 
     @Test fun rubbishIsNotAGame() { assertNull(Pgn.parse("hello there")); assertNull(Pgn.parse("")); assertNull(importer.paste("Qh9 zz", true, null)) }
 
+    @Test fun anUnfinishedGameIsNotADraw() {
+        fun outcome(pgn: String) = importer.paste(pgn, true, null)!!.outcome
+        assertEquals("open", outcome("1. e4 e5 2. Nf3 *"))
+        assertEquals("open", outcome("1. e4 e5 2. Nf3"))
+        assertEquals("draw", outcome("1. e4 e5 2. Nf3 1/2-1/2"))
+        assertEquals("loss", outcome("1. e4 e5 2. Nf3 0-1"))
+        assertEquals("win", outcome("[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0"))
+        val g = importer.paste("1. e4 e5 2. Nf3 *", false, null)!!
+        assertEquals("Unfinished, you had Black", g.title)
+        assertTrue(Pgn.write(g).contains("[Result \"*\"]"))
+        assertEquals(g, Json.game(Json.write(g)))
+    }
+
     @Test fun writesWhatItReads() {
         val g = game("e4 e5 Nf3 Nc6 Bb5").copy(notes = mapOf(2 to Note("Fine {really}", 2, "!?"), 3 to Note(lines = listOf(CalcLine(listOf("Bc4", "Nf6"), 1), CalcLine(listOf("--", "Nc6"))))))
         val r = Pgn.parse(Pgn.write(g))!!

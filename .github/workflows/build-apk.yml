@@ -60,7 +60,18 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp stockfish-bin/libstockfish.so app/src/main/jniLibs/arm64-v8a/
 
-      # Signed with a temporary debug key until a release key is added.
+      # Keeps one debug key between builds, so a new build can usually install over the last one and keep your games.
+      - name: Choose where the debug key lives
+        run: |
+          mkdir -p "$HOME/.android"
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+      - name: Keep the debug key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-key-v1
+
+      # Signed with the debug key until a release key is added.
       - name: Build APK
         run: ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
 
