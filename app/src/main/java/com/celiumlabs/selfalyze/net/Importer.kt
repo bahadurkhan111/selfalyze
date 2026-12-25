@@ -45,7 +45,8 @@ class Importer(private val openings: Openings) {
     private fun chessCom(user: String, max: Int, known: Set<String>): List<Game> {
         val months = JSONObject(get("https://api.chess.com/pub/player/${enc(user.lowercase())}/games/archives")).optJSONArray("archives") ?: JSONArray()
         val out = ArrayList<Game>(); var seen = 0
-        for (i in months.length() - 1 downTo maxOf(0, months.length() - 6)) {
+        // The list only has months with games in them, so this stops early unless you play rarely.
+        for (i in months.length() - 1 downTo 0) {
             if (seen >= max) break
             val l = chessComMonth(get(months.getString(i)), user)
             seen += l.size
@@ -103,14 +104,14 @@ class Importer(private val openings: Openings) {
         val isWhite = white ?: !b.equals(username, true)
         val r = p.tags["Result"] ?: "*"
         val end = com.celiumlabs.selfalyze.engine.Judge.walk(com.celiumlabs.selfalyze.chess.Position.start(), p.moves).last()
-        val won = when { r == "1-0" || (end.isCheckmate() && end.turn == 1) -> 0; r == "0-1" || end.isCheckmate() -> 1; else -> -1 }
+        val won = when { r == "1-0" || (end.isCheckmate() && end.turn == 1) -> 0; r == "0-1" || end.isCheckmate() -> 1; r == "1/2-1/2" || end.isStalemate() || end.insufficientMaterial() -> 2; else -> -1 }
         val tc = p.tags["TimeControl"].orEmpty()
         val day = (p.tags["UTCDate"] ?: p.tags["Date"]).orEmpty().replace('.', '-')
         return Game(
             id = "pgn-" + Integer.toHexString((p.moves.joinToString(" ") + w + b + day).hashCode()), url = p.tags["Link"] ?: p.tags["Site"].orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
             playedAt = runCatching { java.time.LocalDate.parse(day).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(System.currentTimeMillis()),
             white = w, black = b, whiteElo = p.tags["WhiteElo"]?.toIntOrNull() ?: 0, blackElo = p.tags["BlackElo"]?.toIntOrNull() ?: 0, userIsWhite = isWhite,
-            outcome = if (won < 0) "draw" else if ((won == 0) == isWhite) "win" else "loss",
+            outcome = if (won < 0) "open" else if (won == 2) "draw" else if ((won == 0) == isWhite) "win" else "loss",
             baseTime = tc.substringBefore("+").toIntOrNull() ?: 0, increment = tc.substringAfter("+", "0").toIntOrNull() ?: 0,
             opening = openings.name(p.moves).ifBlank { p.tags["Opening"].orEmpty() }, moves = p.moves, clocks = p.clocks, notes = p.notes,
         )
