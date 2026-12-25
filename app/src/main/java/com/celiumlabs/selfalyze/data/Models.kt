@@ -39,7 +39,7 @@ data class Game(
     val whiteElo: Int = 0,
     val blackElo: Int = 0,
     val userIsWhite: Boolean = true,
-    /** "win", "loss" or "draw" from your side. */
+    /** "win", "loss" or "draw" from your side, or "open" when the game has no result. */
     val outcome: String,
     val baseTime: Int = 0,
     val increment: Int = 0,
@@ -68,7 +68,7 @@ data class Game(
     val opponentElo: Int get() = if (userIsWhite) blackElo else whiteElo
     val yours: Int get() = if (userIsWhite) 1 else 0
     fun isMine(ply: Int) = ply % 2 == yours
-    val title: String get() = when (outcome) { "win" -> "Won"; "loss" -> "Lost"; else -> "Drew" } + if (userIsWhite) " as White" else " as Black"
+    val title: String get() = if (outcome == "open") "Unfinished, you had " + (if (userIsWhite) "White" else "Black") else when (outcome) { "win" -> "Won"; "loss" -> "Lost"; else -> "Drew" } + if (userIsWhite) " as White" else " as Black"
     val family: String get() = opening.substringBefore(":").substringBefore(",").trim().ifBlank { "Unnamed opening" }
     val noteCount: Int get() = notes.values.count { it.isYours }
 

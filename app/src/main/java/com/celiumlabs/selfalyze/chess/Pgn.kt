@@ -98,6 +98,8 @@ object Pgn {
             }
         }
         if (moves.isEmpty()) return null
+        // Some PGNs only give the result after the last move.
+        if (tags["Result"].let { it == null || it == "*" || it == "?" }) tokens(body.toString()).lastOrNull { it is Word && it.s in results }?.let { tags["Result"] = (it as Word).s }
         return Parsed(tags, moves, clocks, notes.filterValues { !it.isEmpty })
     }
 
@@ -109,7 +111,7 @@ object Pgn {
 
     /** The game with your notes, verdicts and lines, in a form a Lichess study can open. */
     fun write(g: Game): String {
-        val result = when { g.outcome == "draw" -> "1/2-1/2"; (g.outcome == "win") == g.userIsWhite -> "1-0"; else -> "0-1" }
+        val result = when { g.outcome == "open" -> "*"; g.outcome == "draw" -> "1/2-1/2"; (g.outcome == "win") == g.userIsWhite -> "1-0"; else -> "0-1" }
         val sb = StringBuilder()
         fun tag(k: String, v: String) { if (v.isNotBlank()) sb.append("[$k \"${v.replace("\"", "'")}\"]\n") }
         tag("Event", "Analysed in Selfalyze"); tag("Site", g.url)
