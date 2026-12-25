@@ -13,3 +13,4 @@ app/release-key.jks
 # Built on GitHub
 app/src/main/jniLibs/
 stockfish-bin/
+build.log

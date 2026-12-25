@@ -13,6 +13,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,7 +25,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: chmod +x gradlew && ./gradlew testReleaseUnitTest --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest --no-daemon 2>&1 | tee build.log
 
       # Stockfish (GPLv3) is compiled from its official source for 64-bit ARM phones.
       - name: Cache Stockfish
@@ -45,7 +50,7 @@ jobs:
           git clone --depth 1 --branch "$STOCKFISH_TAG" https://github.com/official-stockfish/Stockfish sf
           export PATH="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           cd sf/src
-          make -j4 build ARCH=armv8 COMP=ndk
+          make -j4 build ARCH=armv8 COMP=ndk 2>&1 | tee ../../build.log
           mkdir -p ../../stockfish-bin
           cp stockfish ../../stockfish-bin/libstockfish.so
           ls -la ../../stockfish-bin
@@ -57,9 +62,19 @@ jobs:
 
       # Signed with a temporary debug key until a release key is added.
       - name: Build APK
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
 
       - uses: actions/upload-artifact@v4
         with:
           name: selfalyze-apk
           path: app/build/outputs/apk/release/*.apk
+
+      # Puts the errors on the run's own page, so nobody has to dig through the full log.
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          touch build.log
+          text=$(grep -E "^e: |error:|FAILED|Exception|^Caused by|went wrong|AAPT|Could not|^> |^\* " build.log | grep -vE "UP-TO-DATE|NO-SOURCE" | cut -c1-400 | head -60)
+          [ -n "$text" ] || text=$(tail -40 build.log | cut -c1-400)
+          text="${text//'%'/'%25'}"; text="${text//$'\n'/'%0A'}"
+          echo "::error title=Build errors::$text"
